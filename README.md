@@ -23,6 +23,7 @@ IDGuard is a prototype that demonstrates identity information verification using
 3. Generate a QR code containing the signed data.
 4. Verify the signature using the public key.
 5. Modify the identity data to demonstrate tamper detection.
+   
 ## Demo link
 https://drive.google.com/file/d/1UuAM5UtLRFIdhWLSkisMkOVHQHis0J5X/view?usp=sharing
 
