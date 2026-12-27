@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IDGuard — RSA QR Verification Demo</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{font-family:Arial,sans-serif;color:#172033;background:#f3f6fb}
+body{margin:0;padding:28px 16px}.wrap{max-width:850px;margin:auto}
+header{background:#12243a;color:white;padding:22px 26px;border-radius:16px;margin-bottom:18px}
+h1{margin:0 0 7px;font-size:28px}header p{margin:0;color:#d6e2f1}
+.card{background:white;border:1px solid #dce4ef;border-radius:14px;padding:20px;margin:14px 0;box-shadow:0 3px 12px #10243a0a}
+label{display:block;font-weight:700;margin:10px 0 5px}
+input{width:100%;box-sizing:border-box;padding:11px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px}
+button{border:0;border-radius:8px;padding:11px 15px;margin:12px 8px 0 0;background:#1769aa;color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#475569}button:disabled{opacity:.5;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+#qrcode{margin-top:14px;min-height:10px}#qrcode img,#qrcode canvas{margin:auto}
+.result{padding:13px;border-radius:9px;margin-top:12px;font-weight:700}
+.good{background:#dcfce7;color:#166534}.bad{background:#fee2e2;color:#991b1b}.warn{background:#fef3c7;color:#92400e}
+small{color:#64748b;line-height:1.5}.mono{font-family:monospace;overflow-wrap:anywhere}
+@media(max-width:650px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body><div class="wrap">
+<header><h1>🛡️ IDGuard</h1><p>QR-based identity integrity demo using RSA-PSS and SHA-256</p></header>
+<div class="card">
+<h2>1. Create a sample identity credential</h2>
+<div class="grid">
+<div>
+<label>Full name</label><input id="name" value="Asha Demo">
+<label>Student ID</label><input id="sid" value="JEC-DEMO-001">
+<label>Department</label><input id="dept" value="AI & Data Science">
+<button id="create">Sign details & generate QR</button>
+<div id="status" class="result warn">Waiting for a credential to be generated.</div>
+</div>
+<div>
+<h3>Signed QR code</h3><div id="qrcode"></div>
+<small>Demo credential only. A fresh RSA key pair is generated in this browser session.</small>
+</div>
+</div>
+</div>
+<div class="card">
+<h2>2. Verify the signed data</h2>
+<p>Verify the original signed identity, then try changing the ID number to demonstrate tamper detection.</p>
+<label>Credential data (JSON)</label>
+<textarea id="payload" rows="5" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace"></textarea>
+<label>Digital signature (Base64)</label>
+<textarea id="signature" rows="3" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace"></textarea>
+<button id="verify" disabled>Verify signature</button>
+<button id="tamper" class="secondary" disabled>Simulate ID alteration</button>
+<div id="verification" class="result warn">Generate a credential first.</div>
+</div>
+<div class="card">
+<h2>How the demo works</h2>
+<ol>
+<li>The browser creates an RSA-PSS key pair (private and public key).</li>
+<li>The identity details are signed with the private key using SHA-256.</li>
+<li>The signed identity and signature are placed in a QR code.</li>
+<li>The public key verifies the signature. Altered data fails verification.</li>
+</ol>
+<small><b>Scope:</b> This is a functional cryptographic demonstration, not a production identity system. The key pair is generated locally for this demo; a real issuer would securely control the private key and distribute a trusted public key. It verifies data integrity, not the physical cardholder's identity.</small>
+</div>
+</div>
+<script>
+let keyPair=null, originalPayload="";
+const enc=new TextEncoder();
+function b64(bytes){let s="";bytes.forEach(b=>s+=String.fromCharCode(b));return btoa(s)}
+function fromB64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+function show(el,msg,kind){el.className="result "+kind;el.textContent=msg}
+document.getElementById("create").onclick=async()=>{
+ const status=document.getElementById("status");
+ const name=document.getElementById("name").value.trim(), sid=document.getElementById("sid").value.trim(), dept=document.getElementById("dept").value.trim();
+ if(!name||!sid||!dept){show(status,"Please complete all fields.","warn");return}
+ try{
+  show(status,"Generating RSA keys and signing…","warn");
+  keyPair=await crypto.subtle.generateKey({name:"RSA-PSS",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+  const data={name,student_id:sid,department:dept};
+  originalPayload=JSON.stringify(data);
+  const sig=await crypto.subtle.sign({name:"RSA-PSS",saltLength:32},keyPair.privateKey,enc.encode(originalPayload));
+  const signature=b64(new Uint8Array(sig));
+  document.getElementById("payload").value=originalPayload;
+  document.getElementById("signature").value=signature;
+  document.getElementById("qrcode").innerHTML="";
+  if(typeof QRCode==="undefined"){show(status,"RSA signing succeeded, but QR library did not load. Check internet and refresh.","warn");}
+  else new QRCode(document.getElementById("qrcode"),{text:JSON.stringify({data,signature}),width:190,height:190});
+  document.getElementById("verify").disabled=false;document.getElementById("tamper").disabled=false;
+  show(status,"Credential signed successfully with RSA-PSS / SHA-256.","good");
+  show(document.getElementById("verification"),"Credential ready. Click Verify signature.","warn");
+ }catch(e){show(status,"Error: "+e.message,"bad")}
+};
+document.getElementById("verify").onclick=async()=>{
+ const out=document.getElementById("verification");
+ try{
+  if(!keyPair)throw new Error("Generate a credential first.");
+  const sig=fromB64(document.getElementById("signature").value.trim());
+  const valid=await crypto.subtle.verify({name:"RSA-PSS",saltLength:32},keyPair.publicKey,sig,enc.encode(document.getElementById("payload").value));
+  show(out,valid?"GENUINE — RSA signature is valid. Signed data has not been changed.":"FAKE / TAMPERED — RSA signature verification failed. Data may have been modified.",""+(valid?"good":"bad"));
+ }catch(e){show(out,"Verification error: "+e.message,"bad")}
+};
+document.getElementById("tamper").onclick=()=>{
+ let p=document.getElementById("payload");
+ try{let d=JSON.parse(p.value);d.student_id=d.student_id+"-ALTERED";p.value=JSON.stringify(d);show(document.getElementById("verification"),"ID number changed. Now click Verify signature to see tampering detected.","warn")}
+ catch(e){show(document.getElementById("verification"),"Payload is not valid JSON.","bad")}
+};
+</script>
+</body></html>
